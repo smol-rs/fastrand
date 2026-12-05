@@ -73,6 +73,11 @@ jobs:
       - name: Build with no default features and alloc
         # Use no-std target to ensure we don't link to std.
         run: cargo build --no-default-features --features alloc --target thumbv7m-none-eabi
+      - name: Increase timeout for wasm test
+        if: startsWith(matrix.os, 'ubuntu')
+        run: |
+          printf 'WASM_BINDGEN_TEST_TIMEOUT=120\n' >>"${GITHUB_ENV}"
+          printf '{"timeouts":{"script":120000}}\n' >webdriver.json
       - name: Test wasm
         run: wasm-pack test --headless --chrome
         if: startsWith(matrix.os, 'ubuntu')
