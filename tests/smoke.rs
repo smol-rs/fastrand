@@ -313,6 +313,18 @@ fn choose_multiple() {
 }
 
 #[test]
+fn choose_multiple_reentrant() {
+    fastrand::seed(42);
+    let mut rng = fastrand::Rng::with_seed(42);
+    let expected = vec![rng.fork(), rng.fork()];
+    let actual = fastrand::choose_multiple((0..2).map(|_| fastrand::Rng::new()), 2);
+
+    assert_eq!(actual, expected);
+    assert_ne!(actual[0], actual[1]);
+    assert_eq!(fastrand::u64(..), rng.u64(..));
+}
+
+#[test]
 fn choice() {
     let items = [1, 4, 9, 5, 2, 3, 6, 7, 8, 0];
     let mut r = fastrand::Rng::new();
@@ -328,6 +340,18 @@ fn choice_empty() {
     let data: Vec<i32> = Vec::new();
     let result = rng.choice(data);
     assert!(result.is_none());
+}
+
+#[test]
+fn choice_reentrant() {
+    fastrand::seed(42);
+    let mut rng = fastrand::Rng::with_seed(42);
+    let index = rng.usize(..10);
+    let expected = (0..10).map(|_| rng.fork()).nth(index);
+    let actual = fastrand::choice((0..10).map(|_| fastrand::Rng::new()));
+
+    assert_eq!(actual, expected);
+    assert_eq!(fastrand::u64(..), rng.u64(..));
 }
 
 #[test]

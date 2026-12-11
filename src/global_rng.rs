@@ -114,7 +114,9 @@ where
     I: IntoIterator,
     I::IntoIter: ExactSizeIterator,
 {
-    with_rng(|r| r.choice(iter))
+    // Only take the thread-local RNG while generating an index. Iterator
+    // methods and destructors may call back into the global RNG.
+    crate::choice_impl(iter, |len| usize(0..len))
 }
 
 /// Generates a random digit in the given `base`.
@@ -187,7 +189,9 @@ pub fn f64_inclusive() -> f64 {
 
 /// Collects `amount` values at random from the iterable into a vector.
 pub fn choose_multiple<I: IntoIterator>(source: I, amount: usize) -> Vec<I::Item> {
-    with_rng(|rng| rng.choose_multiple(source, amount))
+    // Only take the thread-local RNG while generating an index. Iterator
+    // methods and destructors may call back into the global RNG.
+    crate::choose_multiple_impl(source, amount, |end| usize(0..end))
 }
 
 #[cfg(not(all(
