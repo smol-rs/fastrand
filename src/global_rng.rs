@@ -199,12 +199,12 @@ pub fn choose_multiple<I: IntoIterator>(source: I, amount: usize) -> Vec<I::Item
     target_os = "unknown"
 )))]
 fn random_seed() -> Option<u64> {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hash, Hasher};
     use std::thread;
     use std::time::Instant;
 
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = RandomState::new().build_hasher();
     Instant::now().hash(&mut hasher);
     thread::current().id().hash(&mut hasher);
     Some(hasher.finish())
@@ -229,4 +229,29 @@ fn random_seed() -> Option<u64> {
 ))]
 fn random_seed() -> Option<u64> {
     None
+}
+
+#[cfg(all(
+    test,
+    not(all(
+        any(target_arch = "wasm32", target_arch = "wasm64"),
+        target_os = "unknown"
+    ))
+))]
+mod tests {
+    use super::random_seed;
+    use std::collections::HashSet;
+
+    #[test]
+    fn random_seed_produces_distinct_values() {
+        let mut seeds = HashSet::new();
+        for _ in 0..64 {
+            let seed = random_seed().expect("random_seed should return Some on std targets");
+            seeds.insert(seed);
+        }
+        assert!(
+            seeds.len() > 1,
+            "expected distinct seeds from random_seed()"
+        );
+    }
 }
