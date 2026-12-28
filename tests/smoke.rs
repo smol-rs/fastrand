@@ -313,6 +313,19 @@ fn choose_multiple() {
 }
 
 #[test]
+fn choose_multiple_zero_amount() {
+    // Requesting zero elements must not consume the source iterator
+    // (which may be infinite) or advance the generator.
+    let mut rng = fastrand::Rng::with_seed(42);
+    let mut expected = rng.clone();
+    let source = std::iter::from_fn(|| -> Option<i32> {
+        panic!("source must not be polled when amount is zero")
+    });
+    assert!(rng.choose_multiple(source, 0).is_empty());
+    assert_eq!(rng.u64(..), expected.u64(..));
+}
+
+#[test]
 fn choose_multiple_reentrant() {
     fastrand::seed(42);
     let mut rng = fastrand::Rng::with_seed(42);
