@@ -28,49 +28,54 @@ impl Rng {
 }
 
 std::thread_local! {
-    static RNG: Cell<Rng> = Cell::new(Rng::with_seed(random_seed().unwrap_or(DEFAULT_RNG_SEED)));
+    static RNG: Cell<Option<Rng>> = const { Cell::new(None) };
+}
+
+/// Initialize the default thread-local generator from OS entropy.
+#[cold]
+fn default_rng() -> Rng {
+    Rng::with_seed(random_seed().unwrap_or(DEFAULT_RNG_SEED))
+}
+
+/// Run an operation with the given thread-local generator cell.
+#[inline]
+fn with_cell<R>(rng: &Cell<Option<Rng>>, f: impl FnOnce(&mut Rng) -> R) -> R {
+    let current = rng.take().unwrap_or_else(default_rng);
+    rng.set(Some(Rng { c: 1, x: 0, y: 0 }));
+
+    let mut restore = RestoreOnDrop { rng, current };
+
+    f(&mut restore.current)
 }
 
 /// Run an operation with the current thread-local generator.
 #[inline]
 fn with_rng<R>(f: impl FnOnce(&mut Rng) -> R) -> R {
-    RNG.with(|rng| {
-        let current = rng.replace(Rng { c: 1, x: 0, y: 0 });
-
-        let mut restore = RestoreOnDrop { rng, current };
-
-        f(&mut restore.current)
-    })
+    RNG.with(|rng| with_cell(rng, f))
 }
 
 /// Try to run an operation with the current thread-local generator.
 #[inline]
 fn try_with_rng<R>(f: impl FnOnce(&mut Rng) -> R) -> Result<R, std::thread::AccessError> {
-    RNG.try_with(|rng| {
-        let current = rng.replace(Rng { c: 1, x: 0, y: 0 });
-
-        let mut restore = RestoreOnDrop { rng, current };
-
-        f(&mut restore.current)
-    })
+    RNG.try_with(|rng| with_cell(rng, f))
 }
 
 /// Make sure the original RNG is restored even on panic.
 struct RestoreOnDrop<'a> {
-    rng: &'a Cell<Rng>,
+    rng: &'a Cell<Option<Rng>>,
     current: Rng,
 }
 
 impl Drop for RestoreOnDrop<'_> {
     fn drop(&mut self) {
-        self.rng.set(self.current.clone());
+        self.rng.set(Some(self.current.clone()));
     }
 }
 
 /// Initializes the thread-local generator with the given seed.
 #[inline]
 pub fn seed(seed: u64) {
-    with_rng(|r| r.seed(seed));
+    RNG.with(|rng| rng.set(Some(Rng::with_seed(seed))));
 }
 
 /// Generates a random `bool`.
@@ -199,12 +204,12 @@ pub fn choose_multiple<I: IntoIterator>(source: I, amount: usize) -> Vec<I::Item
     target_os = "unknown"
 )))]
 fn random_seed() -> Option<u64> {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hash, Hasher};
     use std::thread;
     use std::time::Instant;
 
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = RandomState::new().build_hasher();
     Instant::now().hash(&mut hasher);
     thread::current().id().hash(&mut hasher);
     // process::id panics on unsupported platforms, such as WASI.
@@ -233,4 +238,44 @@ fn random_seed() -> Option<u64> {
 ))]
 fn random_seed() -> Option<u64> {
     None
+}
+
+#[cfg(all(
+    test,
+    not(all(
+        any(target_arch = "wasm32", target_arch = "wasm64"),
+        target_os = "unknown"
+    ))
+))]
+mod tests {
+    use super::{random_seed, seed, u64, Rng, RNG};
+    use std::collections::HashSet;
+
+    #[test]
+    fn random_seed_produces_distinct_values() {
+        let mut seeds = HashSet::new();
+        for _ in 0..64 {
+            let seed = random_seed().expect("random_seed should return Some on std targets");
+            seeds.insert(seed);
+        }
+        assert!(
+            seeds.len() > 1,
+            "expected distinct seeds from random_seed()"
+        );
+    }
+
+    #[test]
+    fn seed_initializes_without_default_seed() {
+        RNG.with(|rng| rng.set(None));
+        seed(4);
+        let state = RNG.with(|rng| {
+            let s = rng.take();
+            rng.set(s.clone());
+            s
+        });
+        assert_eq!(state, Some(Rng::with_seed(4)));
+
+        let mut expected = Rng::with_seed(4);
+        assert_eq!(u64(..), expected.u64(..));
+    }
 }
