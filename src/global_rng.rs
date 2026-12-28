@@ -207,6 +207,10 @@ fn random_seed() -> Option<u64> {
     let mut hasher = DefaultHasher::new();
     Instant::now().hash(&mut hasher);
     thread::current().id().hash(&mut hasher);
+    // process::id panics on unsupported platforms, such as WASI.
+    // https://github.com/rust-lang/rust/blob/1.101.0/library/std/src/sys/process/unsupported.rs#L335
+    #[cfg(any(unix, windows))]
+    std::process::id().hash(&mut hasher);
     Some(hasher.finish())
 }
 
