@@ -756,6 +756,11 @@ fn choose_multiple_impl<I: IntoIterator>(
     mut gen_index: impl FnMut(usize) -> usize,
 ) -> Vec<I::Item> {
     // Adapted from: https://docs.rs/rand/latest/rand/seq/trait.IteratorRandom.html#method.choose_multiple
+    if amount == 0 {
+        // Nothing to choose: don't consume the source (which may be
+        // infinite) or draw from the generator.
+        return Vec::new();
+    }
     let mut reservoir = Vec::with_capacity(amount);
     let mut iter = source.into_iter();
 
